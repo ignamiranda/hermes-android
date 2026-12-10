@@ -11,15 +11,31 @@
         android:theme="@style/Theme.Hermes"
         android:usesCleartextTraffic="true">
 
+        <!-- The only exported entry point: it shows no UI and forwards to setup or the shell. -->
         <activity
-            android:name=".MainActivity"
+            android:name=".gateway.LauncherActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
+            android:theme="@style/Theme.Hermes.Launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Reached only from the launcher or the setup screen; never exported. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
+
+        <activity
+            android:name=".gateway.GatewaySetupActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".gateway.UnreachableActivity"
+            android:exported="false" />
     </application>
 
 </manifest>
