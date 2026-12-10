@@ -28,6 +28,13 @@ class BackNavigationTest {
             await(scenario, "the shell never loaded") { activity ->
                 urlOf(activity)?.startsWith("http://127.0.0.1:") == true
             }
+            // Wait for the first page to be *committed*, not just requested. The WebView
+            // replaces a still-pending entry rather than stacking on it, so a second load issued
+            // while `url` is already set but the back-forward list is still empty leaves no
+            // history at all (measured on Android 15: entries=0 at 10–70% progress).
+            await(scenario, "the shell page never committed") { activity ->
+                activity.findViewById<WebView>(R.id.webview).copyBackForwardList().size >= 1
+            }
 
             scenario.onActivity { activity ->
                 val webView = activity.findViewById<WebView>(R.id.webview)
@@ -35,8 +42,11 @@ class BackNavigationTest {
                     "MainActivity must install the shell's WebViewClient",
                     webView.webViewClient is ShellWebViewClient,
                 )
-                // A second document from the same shell, so there is history to walk.
-                webView.loadUrl(webView.url.orEmpty() + "settings/machines")
+                // A second history entry the webapp's router cannot rewrite. Loading another SPA
+                // path is not reliable here: the bundle normalises the URL on boot (replaceState),
+                // which leaves no back entry — so use a document that is unambiguously a second
+                // page in WebView history.
+                webView.loadUrl("about:blank")
             }
 
             await(scenario, "the second page never became history") { canGoBackOf(it) }
@@ -79,4 +89,16 @@ class BackNavigationTest {
 
     private fun canGoBackOf(activity: MainActivity): Boolean =
         activity.findViewById<WebView>(R.id.webview).canGoBack()
+
+    /** `document.readyState` of the shell page, read synchronously enough for a poll loop. */
+    private fun documentReadyState(activity: MainActivity): String? {
+        val webView = activity.findViewById<WebView>(R.id.webview)
+        val result = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        webView.evaluateJavascript("document.readyState") { value ->
+            result.set(value?.trim('"'))
+            latch.countDown()
+        }
+        return if (latch.await(5, java.util.concurrent.TimeUnit.SECONDS)) result.get() else null
+    }
 }
