@@ -168,8 +168,11 @@ tasks.matching { it.name == "packageRelease" }.configureEach {
 // (and the androidTest APK) always carries the bundle. scripts/stage-webapp.sh is the
 // release-path stager (it also carries LICENSE, the OFL texts and release-info.json); this
 // task keeps a plain `./gradlew :app:assembleDebug` working for local development.
+// Where the built upstream bundle comes from. CI exports HERMES_WEBAPP_DIST; a developer either
+// does the same or drops the bundle at <repo>/webapp-dist. There is deliberately no machine-local
+// default baked in: a public repo must not name one person's checkout.
 val webappDist: Provider<String> = providers.environmentVariable("HERMES_WEBAPP_DIST")
-    .orElse("C:/Users/ignam/.hermes/hermes-agent/apps/desktop/dist-webapp")
+    .orElse(layout.projectDirectory.dir("../webapp-dist").asFile.absolutePath)
 
 val stageWebapp = tasks.register<Sync>("stageWebapp") {
     group = "build"
@@ -179,7 +182,8 @@ val stageWebapp = tasks.register<Sync>("stageWebapp") {
     doFirst {
         val src = file(webappDist.get())
         require(src.isDirectory) {
-            "HERMES_WEBAPP_DIST does not point at a built webapp bundle: $src"
+            "HERMES_WEBAPP_DIST does not point at a built webapp bundle: $src. " +
+                "Set it to an upstream apps/desktop/dist-webapp, or place one at <repo>/webapp-dist."
         }
         require(File(src, "index.html").isFile && File(src, "hermes-build.json").isFile) {
             "Bundle at $src is missing index.html or hermes-build.json"

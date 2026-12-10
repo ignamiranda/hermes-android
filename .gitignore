@@ -11,3 +11,4 @@ local.properties
 /app/src/main/assets/webapp/
 /app/src/main/assets/licenses/
 /app/src/main/assets/release-info.json
+/webapp-dist/
