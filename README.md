@@ -12,6 +12,19 @@ Upstream Hermes (NousResearch/hermes-agent) is an **MIT project**. This project 
 
 The bundled webapp is upstream's unmodified `dist-webapp` build. Upstream's MIT licence and a third-party notice ship inside the APK as `assets/LICENSE` and `assets/THIRD_PARTY_NOTICES.md`.
 
+## Building
+
+The bundle is not committed. Point the build at a built upstream `dist-webapp`:
+
+```sh
+export JAVA_HOME=/path/to/jdk-17
+export ANDROID_HOME=/path/to/android-sdk
+export HERMES_WEBAPP_DIST=/path/to/hermes-agent/apps/desktop/dist-webapp
+./gradlew :app:assembleDebug      # or place the bundle at ./webapp-dist/ and drop the export
+./gradlew test                    # JVM tests, including the fake-gateway seam
+./gradlew :app:connectedDebugAndroidTest   # needs a device or emulator
+```
+
 ## Docs
 
 - [GLOSSARY.md](GLOSSARY.md) — the project's words, defined.
