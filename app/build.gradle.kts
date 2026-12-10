@@ -1,8 +1,62 @@
+import org.gradle.api.GradleException
 import org.gradle.api.tasks.Sync
+import java.util.Base64
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+// --- Release version ---------------------------------------------------------
+// scripts/version.py derives these from repo state alone: the bundled upstream tag plus the
+// commit count of the shell (docs/release.md). The release workflow exports them, so no file is
+// edited to cut a release. Debug builds fall back to the dev placeholder and need no setup.
+val releaseVersionName: String? = providers.environmentVariable("SHELL_VERSION_NAME").orNull?.takeIf { it.isNotBlank() }
+val releaseVersionCode: Int? = providers.environmentVariable("SHELL_VERSION_CODE").orNull?.toIntOrNull()
+
+// --- Release signing ---------------------------------------------------------
+// One key for this app, supplied only as CI secrets (or an env var on the maintainer's machine).
+// Nothing here reads a committed keystore: the repo holds no key material.
+val keystoreBase64: String? = providers.environmentVariable("KEYSTORE_BASE64").orNull?.trim()?.takeIf { it.isNotEmpty() }
+val keystorePathEnv: String? = providers.environmentVariable("KEYSTORE_FILE").orNull?.trim()?.takeIf { it.isNotEmpty() }
+val keystorePassword: String? = providers.environmentVariable("KEYSTORE_PASSWORD").orNull?.takeIf { it.isNotEmpty() }
+val releaseKeyAlias: String? = providers.environmentVariable("KEY_ALIAS").orNull?.takeIf { it.isNotEmpty() }
+val releaseKeyPassword: String? = providers.environmentVariable("KEY_PASSWORD").orNull?.takeIf { it.isNotEmpty() }
+
+// KEYSTORE_BASE64 is decoded into build/ by decodeReleaseKeystore, never written to the source tree.
+val decodedKeystore = layout.buildDirectory.file("keystore/release.keystore")
+val releaseStoreFile: File? = when {
+    keystoreBase64 != null -> decodedKeystore.get().asFile
+    keystorePathEnv != null -> file(keystorePathEnv)
+    else -> null
+}
+
+val missingReleaseInputs: List<String> = listOfNotNull(
+    when {
+        releaseStoreFile == null -> "KEYSTORE_BASE64 (base64 of the .jks) or KEYSTORE_FILE (path to it)"
+        !releaseStoreFile.isFile && keystoreBase64 == null -> "KEYSTORE_FILE (no file at ${releaseStoreFile.path})"
+        else -> null
+    },
+    if (keystorePassword == null) "KEYSTORE_PASSWORD" else null,
+    if (releaseKeyAlias == null) "KEY_ALIAS" else null,
+    if (releaseKeyPassword == null) "KEY_PASSWORD" else null,
+    if (releaseVersionName == null) "SHELL_VERSION_NAME (scripts/version.py --format shell)" else null,
+    if (releaseVersionCode == null) "SHELL_VERSION_CODE (scripts/version.py --format shell)" else null,
+)
+val releaseSigningReady: Boolean = missingReleaseInputs.isEmpty()
+
+val decodeReleaseKeystore = tasks.register("decodeReleaseKeystore") {
+    group = "build"
+    description = "Materialise the release keystore from KEYSTORE_BASE64 into build/ (never committed)."
+    onlyIf { keystoreBase64 != null }
+    val target = decodedKeystore.get().asFile
+    val encoded = keystoreBase64
+    outputs.file(target)
+    doLast {
+        target.parentFile.mkdirs()
+        // MIME decoder tolerates the line wrapping a base64 secret usually carries.
+        target.writeBytes(Base64.getMimeDecoder().decode(encoded))
+    }
 }
 
 android {
@@ -13,17 +67,35 @@ android {
         applicationId = "io.github.ignamiranda.hermesandroid"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        // Bundled Hermes version plus shell revision (GLOSSARY.md: 1.0.0.1 = Hermes v1.0.0,
-        // first shell build). Ticket 10 replaces this with the bundle-derived value at release.
-        versionName = "1.0.0.1"
+        versionCode = releaseVersionCode ?: 1
+        // Bundled Hermes version plus shell revision (GLOSSARY.md: 1.0.0.137 = Hermes v1.0.0,
+        // shell commit 137). The release workflow always supplies both; see docs/release.md.
+        versionName = releaseVersionName ?: "1.0.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        create("release") {
+            val store = releaseStoreFile
+            val storePass = keystorePassword
+            val alias = releaseKeyAlias
+            val keyPass = releaseKeyPassword
+            if (store != null && storePass != null && alias != null && keyPass != null) {
+                storeFile = store
+                storePassword = storePass
+                keyAlias = alias
+                keyPassword = keyPass
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            // No signing config when the secrets are absent, and packageRelease below refuses to
+            // run: a release build either ships signed or does not ship at all.
+            signingConfig = if (releaseSigningReady) signingConfigs.getByName("release") else null
         }
     }
 
@@ -64,12 +136,31 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
 }
 
+// --- Release signing gate ----------------------------------------------------
+// AGP happily emits app-release-unsigned.apk when no signing config is present. That APK must
+// never reach a Release, so the release packaging task fails loudly instead.
+tasks.matching { it.name == "packageRelease" }.configureEach {
+    if (releaseSigningReady) {
+        if (keystoreBase64 != null) {
+            dependsOn(decodeReleaseKeystore)
+        }
+    } else {
+        doFirst {
+            throw GradleException(
+                "Refusing to build an unsigned release APK. Missing: ${missingReleaseInputs.joinToString(", ")}. " +
+                    "Set the release secrets listed in docs/release.md, or build :app:assembleDebug.",
+            )
+        }
+    }
+}
+
 // --- Upstream webapp staging -------------------------------------------------
 // The 63 MB upstream bundle is never committed (see .gitignore). It is copied from
 // HERMES_WEBAPP_DIST into app/src/main/assets/webapp, preserving the bundle's directory
 // layout, and the copy is wired into every asset-merge task so :app:assembleDebug
-// (and the androidTest APK) always carries the bundle. Ticket 10 may override the
-// environment variable in CI with the freshly built dist.
+// (and the androidTest APK) always carries the bundle. scripts/stage-webapp.sh is the
+// release-path stager (it also carries LICENSE, the OFL texts and release-info.json); this
+// task keeps a plain `./gradlew :app:assembleDebug` working for local development.
 val webappDist: Provider<String> = providers.environmentVariable("HERMES_WEBAPP_DIST")
     .orElse("C:/Users/ignam/.hermes/hermes-agent/apps/desktop/dist-webapp")
 
@@ -90,5 +181,13 @@ val stageWebapp = tasks.register<Sync>("stageWebapp") {
 }
 
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+    dependsOn(stageWebapp)
+}
+
+// Release-only lint reads the merged assets, so it must see the staged bundle too; without this
+// dependency Gradle 8 fails the release build on an implicit-dependency validation error.
+tasks.matching {
+    (it.name.startsWith("generate") && it.name.endsWith("LintVitalReportModel")) || it.name.startsWith("lintVital")
+}.configureEach {
     dependsOn(stageWebapp)
 }

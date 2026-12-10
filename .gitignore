@@ -5,5 +5,9 @@ local.properties
 .idea/
 .DS_Store
 
-# Staged upstream webapp bundle (63 MB, copied by :app:stageWebapp). Never commit it.
+# Staged upstream webapp bundle (63 MB, copied by :app:stageWebapp or scripts/stage-webapp.sh).
+# Never commit it. The licences and release-info.json next to it are written by the stager too:
+# they describe the bundle inside the APK, and a build product does not belong in a commit.
 /app/src/main/assets/webapp/
+/app/src/main/assets/licenses/
+/app/src/main/assets/release-info.json

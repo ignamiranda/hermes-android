@@ -15,4 +15,5 @@ The bundled webapp is upstream's unmodified `dist-webapp` build. Upstream's MIT 
 ## Docs
 
 - [GLOSSARY.md](GLOSSARY.md) — the project's words, defined.
+- [docs/release.md](docs/release.md) — the release pipeline, versioning rule and signing secrets.
 - `docs/adr/` — architecture decision records.
