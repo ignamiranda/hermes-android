@@ -10,6 +10,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import io.github.ignamiranda.hermesandroid.proxy.HttpProxy
+import io.github.ignamiranda.hermesandroid.proxy.WebSocketProxy
 import io.github.ignamiranda.hermesandroid.shell.AssetWebappBundle
 import io.github.ignamiranda.hermesandroid.shell.ShellRuntime
 import io.github.ignamiranda.hermesandroid.update.UpdateNotice
@@ -97,6 +98,7 @@ class MainActivity : ComponentActivity() {
         runCatching {
             ShellRuntime.addRoutes(
                 HttpProxy.forApp(applicationContext, assets) { notice -> Log.w(TAG, notice.message) },
+                WebSocketProxy.forApp(applicationContext),
             )
         }.onFailure { Log.w(TAG, "Proxy routes were not registered; the shell was already running", it) }
     }
