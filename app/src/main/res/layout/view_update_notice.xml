@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The update banner added over the shell's WebView. Non-blocking: it overlays the top of the
+     page and never disables it. Both buttons are wired in UpdateNotice.present(). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/update_notice"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_gravity="top"
+    android:background="#262626"
+    android:elevation="6dp"
+    android:orientation="vertical"
+    android:paddingStart="16dp"
+    android:paddingTop="12dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="4dp">
+
+    <TextView
+        android:id="@+id/update_notice_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="#e8e8e8"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/update_notice_body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="4dp"
+        android:paddingEnd="8dp"
+        android:text="@string/update_available_body"
+        android:textColor="#a8a8a8"
+        android:textSize="13sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="end"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/update_notice_dismiss"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/update_dismiss"
+            android:textAllCaps="false"
+            android:textColor="#b0b0b0" />
+
+        <Button
+            android:id="@+id/update_notice_get"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/update_get"
+            android:textAllCaps="false"
+            android:textColor="#7ab8ff" />
+    </LinearLayout>
+
+</LinearLayout>

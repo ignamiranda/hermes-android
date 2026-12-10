@@ -20,4 +20,11 @@
     <string name="unreachable_change">Change gateway</string>
 
     <string name="shell_unreachable">Hermes could not be reached. Check the connection and try again.</string>
+
+    <!-- Update notice (ticket 11). APKs ship from GitHub Releases only; the notice opens the
+         release page in the phone browser and never downloads or installs anything itself. -->
+    <string name="update_available_title">Hermes %1$s is available</string>
+    <string name="update_available_body">Your installed version is older. Get the new APK from its release page; the app never installs an update by itself.</string>
+    <string name="update_get">Get the new version</string>
+    <string name="update_dismiss">Dismiss</string>
 </resources>
