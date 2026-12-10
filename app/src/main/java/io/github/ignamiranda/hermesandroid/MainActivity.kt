@@ -280,7 +280,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         destroyed = true
-        ShellAuth.signIn().onOutcome = null
+        ShellAuth.clearOutcome()
         webView.destroy()
         serverExecutor.execute { ShellRuntime.stop() }
         serverExecutor.shutdown()

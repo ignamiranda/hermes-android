@@ -43,6 +43,16 @@ object ShellAuth {
     fun signIn(): NativeSignIn =
         checkNotNull(flow) { "ShellAuth.install(context) has not run in this process" }
 
+    /**
+     * Drops the outcome callback when there is a flow, and does nothing when there is not.
+     * Teardown must never throw: an activity can be destroyed after the process session was
+     * reset (a test seam, or a crash before `install` ran), and turning that into a
+     * `RuntimeException` in `onDestroy` crashes the app instead of closing it.
+     */
+    fun clearOutcome() {
+        flow?.onOutcome = null
+    }
+
     fun credential(): SessionCredential =
         checkNotNull(credential) { "ShellAuth.install(context) has not run in this process" }
 
