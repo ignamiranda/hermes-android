@@ -144,6 +144,9 @@ dependencies {
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test:rules:1.6.1")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    // Captures the ACTION_VIEW sign-in start so a device test can assert the authorize URL
+    // without a browser app resolving it (ticket 7).
+    androidTestImplementation("androidx.test.espresso:espresso-intents:3.6.1")
     androidTestImplementation(project(":fake-gateway"))
 }
 

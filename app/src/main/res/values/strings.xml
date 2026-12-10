@@ -21,6 +21,20 @@
 
     <string name="shell_unreachable">Hermes could not be reached. Check the connection and try again.</string>
 
+    <!-- Sign-in (ticket 7). The gateway's own broker flow runs in the system browser; these are
+         the shell's native entry point and the failures exploration/oauth.md §8 names. -->
+    <string name="auth_panel_title">Sign in to Hermes</string>
+    <string name="auth_signed_out">Your gateway asks for a sign-in before it will load your Hermes. The sign-in page opens in your phone\'s browser; your password goes to the gateway, never to this app.</string>
+    <string name="auth_waiting">Finish signing in in your browser, then come back to the app.</string>
+    <string name="auth_sign_in">Sign in</string>
+    <string name="auth_state_mismatch">That sign-in return did not match the sign-in this app started, so it was ignored. Start sign-in again.</string>
+    <string name="auth_expired_code">That sign-in link expired or was already used. Start sign-in again.</string>
+    <string name="auth_session_expired">Your session expired. Sign in again.</string>
+    <string name="auth_no_gateway">Set your gateway address first.</string>
+    <string name="auth_change_gateway">Change gateway</string>
+    <string name="auth_browser_missing">No browser is available to open the sign-in page.</string>
+    <string name="auth_failed">Sign-in could not be completed. Check the gateway address and try again.</string>
+
     <!-- Update notice (ticket 11). APKs ship from GitHub Releases only; the notice opens the
          release page in the phone browser and never downloads or installs anything itself. -->
     <string name="update_available_title">Hermes %1$s is available</string>
