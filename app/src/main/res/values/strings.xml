@@ -18,4 +18,6 @@
     <string name="unreachable_retrying">Trying again…</string>
     <string name="unreachable_retry">Retry</string>
     <string name="unreachable_change">Change gateway</string>
+
+    <string name="shell_unreachable">Hermes could not be reached. Check the connection and try again.</string>
 </resources>

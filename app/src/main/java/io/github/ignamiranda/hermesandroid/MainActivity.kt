@@ -7,22 +7,35 @@ import android.util.Log
 import android.view.View
 import android.webkit.WebView
 import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import io.github.ignamiranda.hermesandroid.shell.AssetWebappBundle
 import io.github.ignamiranda.hermesandroid.shell.ShellRuntime
+import io.github.ignamiranda.hermesandroid.webview.BackAction
+import io.github.ignamiranda.hermesandroid.webview.BackPolicy
+import io.github.ignamiranda.hermesandroid.webview.ShellChromeClient
+import io.github.ignamiranda.hermesandroid.webview.ShellDownloadListener
+import io.github.ignamiranda.hermesandroid.webview.ShellWebViewClient
+import io.github.ignamiranda.hermesandroid.webview.pickedUris
 import java.util.concurrent.Executors
 
 /**
- * The shell's only screen for this ticket: start the loopback server, then load the bundled
- * Hermes UI from it into a plain WebView. No gateway is contacted yet — the setup screen,
- * proxy and phone behaviours arrive in later tickets.
+ * The shell's only screen: start the loopback server, then load the bundled Hermes UI from it
+ * into a plain WebView. No gateway is contacted yet — the setup screen and proxy arrive in
+ * later tickets.
  *
  * Server ownership lives in [ShellRuntime] so the proxy and auth tickets can register routes on
  * the same instance; this activity only starts it, loads [ShellRuntime.url] and stops it.
+ *
+ * Everything the WebView needs from the phone — the file picker, downloads, outside links, the
+ * unreachable page and back — lives in the `webview/` package; this class only supplies the
+ * activity's `ActivityResultLauncher` and the one-line wiring.
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
     private lateinit var webView: WebView
     private lateinit var errorView: TextView
+    private lateinit var chromeClient: ShellChromeClient
 
     private val serverExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "hermes-shell-server")
@@ -45,6 +58,25 @@ class MainActivity : Activity() {
             allowContentAccess = false
         }
 
+        // Phone behaviours (ticket 9). The picker's result comes back through the activity's
+        // launcher; a backed-out picker arrives as a non-OK result and is cancelled in
+        // ShellChromeClient rather than left hanging.
+        val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            chromeClient.deliverResult(
+                if (result.resultCode == Activity.RESULT_OK) result.data?.pickedUris() else null,
+            )
+        }
+        chromeClient = ShellChromeClient(picker::launch)
+        webView.webChromeClient = chromeClient
+        webView.webViewClient = ShellWebViewClient(
+            context = this,
+            // The origin is only known once the server binds; a null answer means "not the
+            // shell's page", so an early click cannot sneak a remote URL into the WebView.
+            shellOrigin = { if (ShellRuntime.isRunning) ShellRuntime.url("/") else null },
+            onUnreachable = { showError(R.string.shell_unreachable) },
+        )
+        webView.setDownloadListener(ShellDownloadListener.forContext(this))
+
         startShell()
     }
 
@@ -63,12 +95,26 @@ class MainActivity : Activity() {
             } catch (t: Throwable) {
                 Log.e(TAG, "Could not start the local shell server", t)
                 runOnUiThread {
-                    if (!destroyed) {
-                        errorView.text = getString(R.string.shell_error)
-                        errorView.visibility = View.VISIBLE
-                    }
+                    if (!destroyed) showError(R.string.shell_error)
                 }
             }
+        }
+    }
+
+    private fun showError(messageId: Int) {
+        errorView.text = getString(messageId)
+        errorView.visibility = View.VISIBLE
+    }
+
+    /**
+     * Standard Android 10 back: walk the WebView's history, and leave the app only at the root.
+     * No double-tap-to-exit.
+     */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        when (BackPolicy.actionFor(webView.canGoBack())) {
+            BackAction.NAVIGATE_BACK -> webView.goBack()
+            BackAction.FINISH_ACTIVITY -> finish()
         }
     }
 
