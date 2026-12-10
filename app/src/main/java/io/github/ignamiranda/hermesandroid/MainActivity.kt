@@ -8,13 +8,16 @@ import android.view.View
 import android.webkit.WebView
 import android.widget.TextView
 import io.github.ignamiranda.hermesandroid.shell.AssetWebappBundle
-import io.github.ignamiranda.hermesandroid.shell.ShellServer
+import io.github.ignamiranda.hermesandroid.shell.ShellRuntime
 import java.util.concurrent.Executors
 
 /**
  * The shell's only screen for this ticket: start the loopback server, then load the bundled
  * Hermes UI from it into a plain WebView. No gateway is contacted yet — the setup screen,
  * proxy and phone behaviours arrive in later tickets.
+ *
+ * Server ownership lives in [ShellRuntime] so the proxy and auth tickets can register routes on
+ * the same instance; this activity only starts it, loads [ShellRuntime.url] and stops it.
  */
 class MainActivity : Activity() {
 
@@ -24,9 +27,6 @@ class MainActivity : Activity() {
     private val serverExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "hermes-shell-server")
     }
-
-    @Volatile
-    private var server: ShellServer? = null
 
     @Volatile
     private var destroyed = false
@@ -50,16 +50,15 @@ class MainActivity : Activity() {
 
     private fun startShell() {
         serverExecutor.execute {
-            val shell = ShellServer(AssetWebappBundle(assets))
             try {
-                shell.start()
+                ShellRuntime.start(AssetWebappBundle(assets))
                 if (destroyed) {
-                    shell.stop()
+                    ShellRuntime.stop()
                     return@execute
                 }
-                server = shell
+                val url = ShellRuntime.url("/")
                 runOnUiThread {
-                    if (!destroyed) webView.loadUrl(shell.url("/"))
+                    if (!destroyed) webView.loadUrl(url)
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "Could not start the local shell server", t)
@@ -76,7 +75,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         destroyed = true
         webView.destroy()
-        serverExecutor.execute { server?.stop() }
+        serverExecutor.execute { ShellRuntime.stop() }
         serverExecutor.shutdown()
         super.onDestroy()
     }
