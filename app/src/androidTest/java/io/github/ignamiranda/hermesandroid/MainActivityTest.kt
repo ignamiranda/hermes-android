@@ -39,12 +39,35 @@ class MainActivityTest {
             )
 
             // The served document must be the bundle's index with the boot globals injected.
-            val surface = evaluateJavascript(scenario, "String(window.__HERMES_UI_SURFACE__)")
+            // `url` starts changing before the document is parsed, so poll for the global rather
+            // than reading it once — an immediate read legitimately sees an empty document.
+            val surface = pollJavascript(
+                scenario,
+                "String(window.__HERMES_UI_SURFACE__)",
+                deadlineMillis = 30_000,
+            ) { value -> value?.contains("webapp") == true }
             assertTrue("expected the webapp boot globals, got: $surface", surface?.contains("webapp") == true)
 
             val origin = evaluateJavascript(scenario, "window.location.origin")
             assertTrue("document origin should be loopback, was: $origin", origin?.contains("127.0.0.1") == true)
         }
+    }
+
+    /** Evaluates [script] until [accept] says the value is right, or the deadline passes. */
+    private fun pollJavascript(
+        scenario: ActivityScenario<MainActivity>,
+        script: String,
+        deadlineMillis: Long,
+        accept: (String?) -> Boolean,
+    ): String? {
+        val deadline = System.currentTimeMillis() + deadlineMillis
+        var last: String? = null
+        while (System.currentTimeMillis() < deadline) {
+            last = evaluateJavascript(scenario, script)
+            if (accept(last)) return last
+            Thread.sleep(200)
+        }
+        return last
     }
 
     private fun evaluateJavascript(scenario: ActivityScenario<MainActivity>, script: String): String? {
