@@ -52,6 +52,9 @@ kotlin {
 }
 
 dependencies {
+    // The activity's ActivityResultLauncher (ticket 9) delegates the picker to the system and
+    // survives recreation; ComponentActivity is what exposes registerForActivityResult.
+    implementation("androidx.activity:activity:1.9.0")
     implementation("io.ktor:ktor-server-core:3.2.3")
     implementation("io.ktor:ktor-server-cio:3.2.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
