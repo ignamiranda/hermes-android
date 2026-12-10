@@ -29,6 +29,7 @@ import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
+import io.ktor.websocket.readBytes
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
 import java.net.URI
@@ -200,6 +201,12 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.serve
 
     var seq = 0
     for (frame in incoming) {
+        // Binary payloads are opaque to a gateway: echo them unchanged so a proxy test can compare
+        // the bytes that crossed it without parsing anything.
+        if (frame is Frame.Binary) {
+            send(Frame.Binary(true, frame.readBytes()))
+            continue
+        }
         if (frame !is Frame.Text) continue
         val text = frame.readText()
         seq++
