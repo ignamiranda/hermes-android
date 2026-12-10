@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Staged upstream webapp bundle (63 MB, copied by :app:stageWebapp). Never commit it.
+/app/src/main/assets/webapp/
