@@ -1,0 +1,343 @@
+# One release pipeline, three triggers (ADR 0003):
+#   schedule          daily poll of upstream's releases/latest — a repo cannot subscribe to
+#                     another repo's release event, so the poll is how a new Hermes stable is found
+#   workflow_dispatch  rebuild on demand, optionally pinning an upstream tag
+#   push to main      a shell merge ships through the same pipeline and bumps the shell revision
+#
+# Nothing publishes unless the ref is refs/heads/main. A run on any other ref builds the bundle,
+# builds the APK and asserts it, then stops — so this workflow can be exercised on a ticket
+# branch without touching Releases. The checks are the gate: build succeeds, the bundle is really
+# inside the APK, the APK is signed, the version is the bundled Hermes version plus the shell
+# revision. A failure publishes nothing and opens one issue per failing ref.
+name: release
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: "Stable upstream tag to bundle (blank = poll NousResearch/hermes-agent releases/latest)"
+        required: false
+        default: ""
+        type: string
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write # create the GitHub Release
+  issues: write # open the failure issue
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: NousResearch/hermes-agent
+  NODE_VERSION: "26"
+  PNPM_VERSION: "12.15.0"
+
+jobs:
+  # Resolve the upstream tag, derive the version from repo state, and decide whether this run
+  # builds and whether it may publish. Everything downstream reads these outputs.
+  resolve:
+    name: resolve upstream and version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      upstream_tag: ${{ steps.upstream.outputs.upstream_tag }}
+      upstream_url: ${{ steps.upstream.outputs.upstream_url }}
+      version_name: ${{ steps.version.outputs.version_name }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      shell_revision: ${{ steps.version.outputs.shell_revision }}
+      build: ${{ steps.gate.outputs.build }}
+      publish: ${{ steps.gate.outputs.publish }}
+    steps:
+      - name: checkout the shell
+        uses: actions/checkout@v4
+        with:
+          # version.py counts commits; a shallow clone would report shell revision 1 every run
+          fetch-depth: 0
+
+      - name: resolve the upstream stable tag
+        id: upstream
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.upstream_tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TAG:-}" ]; then
+            python3 scripts/resolve-upstream.py --repo "$UPSTREAM_REPO" --tag "$INPUT_TAG" --format github >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/resolve-upstream.py --repo "$UPSTREAM_REPO" --format github >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: compute the release version
+        id: version
+        env:
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.upstream_tag }}
+        run: |
+          set -euo pipefail
+          python3 scripts/version.py --upstream-tag "$UPSTREAM_TAG" --format github >> "$GITHUB_OUTPUT"
+
+      - name: decide whether to build and publish
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          build=true
+          publish=true
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            publish=false
+            echo "::notice::$GITHUB_REF is not main: building and asserting only, nothing will be published"
+          elif gh release view "v$VERSION_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            build=false
+            publish=false
+            echo "::notice::v$VERSION_NAME is already released: this upstream tag is covered, nothing to do"
+          fi
+          {
+            echo "build=$build"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: bundle upstream and build the signed APK
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: checkout the shell
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: checkout upstream at the release tag
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.UPSTREAM_REPO }}
+          ref: ${{ needs.resolve.outputs.upstream_tag }}
+          path: upstream
+          fetch-depth: 1
+
+      - name: install pnpm at upstream's pin
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
+
+      - name: install node at upstream's pin
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: upstream/pnpm-lock.yaml
+
+      - name: check upstream's toolchain pins have not moved
+        run: >-
+          bash scripts/check-upstream-pins.sh
+          --upstream upstream
+          --node-version "$NODE_VERSION"
+          --pnpm-version "$PNPM_VERSION"
+          --installed
+
+      - name: install upstream dependencies
+        working-directory: upstream
+        run: pnpm install --frozen-lockfile
+
+      - name: build upstream's webapp for the tag
+        working-directory: upstream/apps/desktop
+        run: pnpm run build:webapp
+
+      - name: verify the bundle receipt is current
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          current="$(node scripts/build/freshness.mjs --source . --product webapp --out apps/desktop/dist-webapp)"
+          echo "receipt current: $current"
+          [ "$current" = "true" ] || { echo "::error::dist-webapp is not a fresh build of this checkout"; exit 1; }
+          test -f apps/desktop/dist-webapp/index.html
+          test -f apps/desktop/dist-webapp/hermes-build.json
+
+      - name: set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: stage the bundle, licences and provenance into app assets
+        env:
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+          VERSION_NAME: ${{ needs.resolve.outputs.version_name }}
+          VERSION_CODE: ${{ needs.resolve.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          bash scripts/stage-webapp.sh \
+            --bundle upstream/apps/desktop/dist-webapp \
+            --upstream upstream \
+            --upstream-tag "$UPSTREAM_TAG" \
+            --version-name "$VERSION_NAME" \
+            --version-code "$VERSION_CODE"
+
+      # The secrets are read by Gradle, not by this shell: no key material is echoed, written to
+      # the workspace by a shell step, or present in the log. Gradle refuses a release build when
+      # any one of them is missing (app/build.gradle.kts), so a missing secret fails here.
+      - name: build the signed release APK
+        env:
+          HERMES_WEBAPP_DIST: ${{ github.workspace }}/upstream/apps/desktop/dist-webapp
+          SHELL_VERSION_NAME: ${{ needs.resolve.outputs.version_name }}
+          SHELL_VERSION_CODE: ${{ needs.resolve.outputs.version_code }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_FILE: ${{ secrets.KEYSTORE_FILE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleRelease
+
+      - name: assert the APK carries the bundle
+        env:
+          VERSION_NAME: ${{ needs.resolve.outputs.version_name }}
+          VERSION_CODE: ${{ needs.resolve.outputs.version_code }}
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+        run: |
+          set -euo pipefail
+          python3 scripts/assert-apk-bundle.py \
+            --apk app/build/outputs/apk/release/app-release.apk \
+            --expect-version-name "$VERSION_NAME" \
+            --expect-version-code "$VERSION_CODE" \
+            --expect-upstream-tag "$UPSTREAM_TAG"
+
+      - name: verify the APK is signed and carries the release version
+        env:
+          VERSION_NAME: ${{ needs.resolve.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          build_tools="$(ls -d "$sdk"/build-tools/* | sort -V | tail -n 1)"
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$build_tools/apksigner" verify --print-certs "$apk" | tee apksigner.txt
+          grep -q 'Signer #1 certificate' apksigner.txt
+          "$build_tools/aapt2" dump badging "$apk" | grep -q "versionName='$VERSION_NAME'"
+          "$build_tools/aapt2" dump badging "$apk" | grep -q "package: name='io.github.ignamiranda.hermesandroid'"
+
+      - name: name the artifact
+        env:
+          VERSION_NAME: ${{ needs.resolve.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          apk="hermes-android-$VERSION_NAME.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/$apk"
+          ( cd dist && sha256sum "$apk" > "$apk.sha256" )
+          ls -l dist
+          cat "dist/$apk.sha256"
+
+      - name: upload the APK for the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Publication is a separate job so that a build that fails at any earlier step cannot reach it.
+  publish:
+    name: publish the GitHub Release
+    needs: [resolve, build]
+    if: needs.resolve.outputs.publish == 'true' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: download the asserted APK
+        uses: actions/download-artifact@v4
+        with:
+          name: release-apk
+          path: dist
+
+      - name: create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ needs.resolve.outputs.version_name }}
+          VERSION_CODE: ${{ needs.resolve.outputs.version_code }}
+          SHELL_REVISION: ${{ needs.resolve.outputs.shell_revision }}
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+          UPSTREAM_URL: ${{ needs.resolve.outputs.upstream_url }}
+          SHELL_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          notes="$(mktemp)"
+          {
+            echo "Bundles upstream **Hermes $UPSTREAM_TAG** ($UPSTREAM_URL) inside the Hermes Android (Unofficial) shell."
+            echo
+            echo "- versionName: \`$VERSION_NAME\` — bundled Hermes ${UPSTREAM_TAG#v} plus shell revision $SHELL_REVISION"
+            echo "- versionCode: \`$VERSION_CODE\`"
+            echo "- shell commit: \`$SHELL_COMMIT\`"
+            echo "- package: \`io.github.ignamiranda.hermesandroid\`, minSdk 29 (Android 10)"
+            echo "- asset: \`hermes-android-$VERSION_NAME.apk\`, with its SHA-256 in the sibling \`.sha256\` file"
+            echo
+            echo "Upstream Hermes is MIT-licensed, © Nous Research. The APK carries upstream's LICENSE verbatim and this project's THIRD_PARTY_NOTICES.md; the bundled webapp is upstream's own build, unmodified. This is an independent community wrapper: no Nous Research trademark rights are claimed, no Nous Research OAuth client ID is reused, and upstream source is neither patched nor forked."
+            echo
+            echo "Sideload the APK to install; there is no Play Store distribution in v1. The app needs one home gateway URL and stores no credentials."
+          } > "$notes"
+          gh release create "v$VERSION_NAME" dist/*.apk dist/*.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Hermes Android (Unofficial) $VERSION_NAME" \
+            --target "$GITHUB_SHA" \
+            --notes-file "$notes" \
+            --latest
+
+  # One open issue per failing ref. The daily poll retries the same ref, so a repeat failure
+  # comments on the existing issue rather than opening a new one every morning.
+  report-failure:
+    name: report a failed release
+    needs: [resolve, build, publish]
+    if: ${{ always() && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: open or update the failure issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+          VERSION_NAME: ${{ needs.resolve.outputs.version_name }}
+          RESOLVE: ${{ needs.resolve.result }}
+          BUILD: ${{ needs.build.result }}
+          PUBLISH: ${{ needs.publish.result }}
+        run: |
+          set -euo pipefail
+          title="Release pipeline failed on ${GITHUB_REF_NAME}"
+          gh label create release-failure --repo "$GITHUB_REPOSITORY" \
+            --color B60205 --description "Automated release pipeline failure" >/dev/null 2>&1 || true
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label release-failure \
+            --search 'release pipeline failed in:title' --limit 100 --json number,title \
+            | python3 -c 'import json, sys; title = sys.argv[1]; print(next((i["number"] for i in json.load(sys.stdin) if i.get("title") == title), ""))' "$title")"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body="$(mktemp)"
+          {
+            echo "The release pipeline failed on \`$GITHUB_REF_NAME\` (\`$GITHUB_SHA\`). **Nothing was published.**"
+            echo
+            echo "- run: $run_url"
+            echo "- upstream tag resolved: \`${UPSTREAM_TAG:-unresolved}\`"
+            echo "- version being built: \`${VERSION_NAME:-unresolved}\`"
+            echo "- job results: resolve=$RESOLVE build=$BUILD publish=$PUBLISH"
+            echo
+            echo "Fix the cause, then rebuild on demand:"
+            echo
+            echo '```sh'
+            echo "gh workflow run release.yml --repo $GITHUB_REPOSITORY --ref $GITHUB_REF_NAME"
+            echo '```'
+            echo
+            echo "This issue is deduplicated per ref: a later failure on the same ref comments here instead of opening another issue. Close it once a release succeeds."
+          } > "$body"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label release-failure --body-file "$body"
+          fi

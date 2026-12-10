@@ -1,0 +1,5 @@
+# The release helpers run under bash on a Linux runner and under git-bash here; a CRLF checkout
+# would break the shebang and `set -euo pipefail` (a stray \r becomes part of the last word).
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
