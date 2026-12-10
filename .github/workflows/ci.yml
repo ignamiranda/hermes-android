@@ -1,0 +1,47 @@
+name: ci
+
+on:
+  push:
+    branches: ["main", "integration/v1"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: gradle test (jdk 17)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Gradle wrapper is executable
+        # The wrapper is committed as mode 100644, so `./gradlew` is "Permission denied" on Linux.
+        run: chmod +x gradlew
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK
+        # :app is an Android module: compiling its unit tests needs android.jar even though the
+        # tests themselves run on the JVM. No emulator and no system image are installed, so
+        # `connectedAndroidTest` is deliberately not part of this job.
+        uses: android-actions/setup-android@v3
+
+      - name: Unit tests (fake gateway, shell, and the seam between them)
+        run: ./gradlew --no-daemon --console=plain test
+
+      - name: Test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            **/build/reports/tests/**
+            **/build/test-results/**
+          if-no-files-found: ignore

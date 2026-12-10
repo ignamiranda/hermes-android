@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "hermes-android"
 include(":app")
+include(":fake-gateway")
