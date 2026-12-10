@@ -2,6 +2,7 @@ package io.github.ignamiranda.hermesandroid.gateway
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -171,6 +172,13 @@ class GatewayUrlTest {
         assertEquals(GatewayRejection.INVALID_HOST, rejection("http://-bad-.local"))
         assertEquals(GatewayRejection.INVALID_HOST, rejection("http://hermés.local"))
         assertEquals(GatewayRejection.MALFORMED, rejection("http://[::1"))
+    }
+
+    @Test
+    fun `two parses of the same gateway are equal`() {
+        assertEquals(valid("http://Hermes.Local:8080/"), valid("http://hermes.local:8080"))
+        assertEquals(valid("https://h").hashCode(), valid("https://h/").hashCode())
+        assertNotEquals(valid("http://hermes.local:8080"), valid("http://hermes.local:8081"))
     }
 
     @Test

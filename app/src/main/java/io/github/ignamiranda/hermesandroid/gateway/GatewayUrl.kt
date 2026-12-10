@@ -7,9 +7,9 @@ package io.github.ignamiranda.hermesandroid.gateway
  *
  * Plain Kotlin on purpose (no Android imports): the rules are JVM-tested in `GatewayUrlTest`.
  * The only way to obtain an instance is [parse], which either normalises the text or says exactly
- * why it cannot.
+ * why it cannot. Deliberately not a data class: `copy()` would hand out a way past that.
  */
-data class GatewayUrl private constructor(
+class GatewayUrl private constructor(
     val scheme: String,
     val host: String,
     val port: Int?,
@@ -39,6 +39,11 @@ data class GatewayUrl private constructor(
     }
 
     override fun toString(): String = baseUrl
+
+    /** The canonical text is the identity: two parses of the same gateway are the same gateway. */
+    override fun equals(other: Any?): Boolean = other is GatewayUrl && other.baseUrl == baseUrl
+
+    override fun hashCode(): Int = baseUrl.hashCode()
 
     companion object {
 
