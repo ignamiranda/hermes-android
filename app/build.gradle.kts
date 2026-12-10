@@ -129,6 +129,8 @@ dependencies {
     implementation("androidx.activity:activity:1.9.0")
     implementation("io.ktor:ktor-server-core:3.2.3")
     implementation("io.ktor:ktor-server-cio:3.2.3")
+    // The socket proxy's server side: the 101 handshake and the raw frame session (ticket 6).
+    implementation("io.ktor:ktor-server-websockets:3.2.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // The gateway leg: the reachability probe here, the REST/WebSocket proxy (tickets 5-6) after.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
