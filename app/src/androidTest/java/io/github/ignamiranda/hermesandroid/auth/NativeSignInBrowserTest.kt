@@ -66,7 +66,14 @@ class NativeSignInBrowserTest {
         GatewayPrefs.prefs(context).edit().clear().commit()
         ShellAuth.resetForTest()
         finishEverything()
-        gateway = FakeGateway().also { it.start() }
+        gateway = FakeGateway(
+            // This test is the password-provider path. FakeGateway's default config advertises two
+            // providers (nous + password), and an unnamed provider on a multi-provider gateway
+            // legitimately reaches the chooser — upstream renders one rather than guessing. With a
+            // single password provider, `/auth/native/authorize` must go straight to `/login` with
+            // the broker handle (`dashboard_auth/routes.py:423-427`).
+            providers = listOf(FakeGateway.Provider("password", "Password", supportsPassword = true)),
+        ).also { it.start() }
         GatewayPrefs.store(context).save(
             (GatewayUrl.parse(gateway.origin) as GatewayUrlResult.Valid).url,
         )

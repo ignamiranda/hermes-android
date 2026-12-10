@@ -40,6 +40,15 @@ class FakeGateway(
     val users: Map<String, String> = mapOf(DEFAULT_USER to DEFAULT_PASSWORD),
     /** The `user_id` a native (broker) sign-in reports. */
     val nativeUserId: String = "usr_fake_pilot",
+    /**
+     * The providers `/api/status` advertises. `nous` is the native broker path (a fake IdP page);
+     * `password` is the form flow, and also brokers natively by way of `/login`.
+     *
+     * Configurable because the provider mix is what decides the shape of `/auth/native/authorize`:
+     * an unnamed provider on a multi-provider gateway legitimately reaches the chooser, while a
+     * single provider goes straight to its own start.
+     */
+    val providers: List<Provider> = DEFAULT_PROVIDERS,
     private val bindAttempts: Int = 8,
 ) : AutoCloseable {
 
@@ -55,15 +64,6 @@ class FakeGateway(
         pendingTtlMillis = PENDING_TTL_MILLIS,
         codeTtlMillis = CODE_TTL_MILLIS,
         ticketTtlMillis = TICKET_TTL_MILLIS,
-    )
-
-    /**
-     * The providers `/api/status` advertises. `nous` is the native broker path (a fake IdP page);
-     * `password` is the form flow, and also brokers natively by way of `/login`.
-     */
-    val providers: List<Provider> = listOf(
-        Provider(name = "nous", displayName = "Nous Portal", supportsPassword = false),
-        Provider(name = "password", displayName = "Password", supportsPassword = true),
     )
 
     /** The provider `/auth/native/authorize` picks when the app names none. */
@@ -175,6 +175,12 @@ class FakeGateway(
 
         const val DEFAULT_USER: String = "pilot"
         const val DEFAULT_PASSWORD: String = "hermes-fake-gateway"
+
+        /** The default provider mix: one native-broker provider and one password provider. */
+        val DEFAULT_PROVIDERS: List<Provider> = listOf(
+            Provider(name = "nous", displayName = "Nous Portal", supportsPassword = false),
+            Provider(name = "password", displayName = "Password", supportsPassword = true),
+        )
 
         /**
          * The public (credential-free) `/api` paths, matched **exactly** as upstream matches them
