@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import io.github.ignamiranda.hermesandroid.proxy.HttpProxy
 import io.github.ignamiranda.hermesandroid.shell.AssetWebappBundle
 import io.github.ignamiranda.hermesandroid.shell.ShellRuntime
+import io.github.ignamiranda.hermesandroid.update.UpdateNotice
 import io.github.ignamiranda.hermesandroid.webview.BackAction
 import io.github.ignamiranda.hermesandroid.webview.BackPolicy
 import io.github.ignamiranda.hermesandroid.webview.ShellChromeClient
@@ -80,6 +81,9 @@ class MainActivity : ComponentActivity() {
 
         registerProxyRoutes()
         startShell()
+        // One GitHub Releases check per launch, off the main thread and silent unless a newer
+        // release exists (ticket 11). The banner, if any, is added over the shell root.
+        UpdateNotice.watch(this)
     }
 
     /**

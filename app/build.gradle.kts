@@ -132,6 +132,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // The gateway leg: the reachability probe here, the REST/WebSocket proxy (tickets 5-6) after.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Reading the update check's release JSON (ticket 11); no reflection, tree model only.
+    implementation("com.google.code.gson:gson:2.11.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(project(":fake-gateway"))
