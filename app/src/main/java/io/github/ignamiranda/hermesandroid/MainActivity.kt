@@ -9,6 +9,7 @@ import android.webkit.WebView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import io.github.ignamiranda.hermesandroid.proxy.HttpProxy
 import io.github.ignamiranda.hermesandroid.shell.AssetWebappBundle
 import io.github.ignamiranda.hermesandroid.shell.ShellRuntime
 import io.github.ignamiranda.hermesandroid.webview.BackAction
@@ -77,7 +78,23 @@ class MainActivity : ComponentActivity() {
         )
         webView.setDownloadListener(ShellDownloadListener.forContext(this))
 
+        registerProxyRoutes()
         startShell()
+    }
+
+    /**
+     * Ticket 5's REST proxy, installed once per process **before** the server binds: [ShellRuntime]
+     * freezes its route table at start, so a route added later is a programming error and the page
+     * would get the shell's 404 for every `/api` call.
+     */
+    private fun registerProxyRoutes() {
+        if (proxyRegistered) return
+        proxyRegistered = true
+        runCatching {
+            ShellRuntime.addRoutes(
+                HttpProxy.forApp(applicationContext, assets) { notice -> Log.w(TAG, notice.message) },
+            )
+        }.onFailure { Log.w(TAG, "Proxy routes were not registered; the shell was already running", it) }
     }
 
     private fun startShell() {
@@ -128,5 +145,12 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "HermesShell"
+
+        /**
+         * `ShellRuntime` outlives the activity and its routes are frozen at start, so the proxy is
+         * registered once for the process rather than once per `onCreate`.
+         */
+        @Volatile
+        var proxyRegistered = false
     }
 }
