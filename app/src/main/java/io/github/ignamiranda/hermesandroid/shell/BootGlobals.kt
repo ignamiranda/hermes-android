@@ -31,6 +31,14 @@ data class BootGlobals(
     val initialProfile: String = "",
     val uiSurface: String? = "webapp",
     val dashboardProfile: String = "",
+    /**
+     * Late, page-scoped script evaluated per served index (ticket 7): the sessionStorage write
+     * that hands the signed-in token to the SPA. A function, not a value, because the token is
+     * minted after the server starts and a sign-in that lands later must still reach the page.
+     * Receives [basePath] so the storage key the script writes cannot drift from the
+     * `__HERMES_BASE_PATH__` this same document declares.
+     */
+    val sessionScript: (basePath: String) -> String = { "" },
 ) {
 
     /** The `<script>` element upstream splices in immediately before `</head>`. */
@@ -43,6 +51,8 @@ data class BootGlobals(
         append("window.__HERMES_INITIAL_PROFILE__=").append(jsonString(initialProfile)).append(';')
         uiSurface?.let { append("window.__HERMES_UI_SURFACE__=").append(jsonString(it)).append(';') }
         append("window.__HERMES_DASHBOARD_PROFILE__=").append(jsonString(dashboardProfile)).append(';')
+        // Before the module entry that follows the head: the SPA reads the session at boot.
+        append(sessionScript(basePath))
         append("</script>")
     }
 

@@ -72,6 +72,11 @@ class HttpProxy(
     private val client: GatewayClient,
     private val versionMismatch: VersionMismatch? = null,
     private val onVersionNotice: ((VersionNotice) -> Unit)? = null,
+    /**
+     * The shell's gateway credential (ticket 7): swaps the page's `X-Hermes-Session-Token` for the
+     * bearer a gated gateway verifies. Null leaves the page's headers untouched.
+     */
+    private val credential: GatewayCredential? = null,
 ) : ShellRoute {
 
     /** Gateways whose bundle/gateway version has already been checked in this process. */
@@ -120,7 +125,8 @@ class HttpProxy(
         }
 
         val request = try {
-            buildRequest(call, gateway, uri)
+            // Off the event loop: the credential may refresh a token, which is a network call.
+            withContext(Dispatchers.IO) { buildRequest(call, gateway, uri) }
         } catch (e: IllegalArgumentException) {
             // OkHttp refuses a URL it cannot parse; that is the page's request, not the gateway's.
             respondError(
@@ -162,6 +168,10 @@ class HttpProxy(
             if (name.lowercase() in DROPPED_REQUEST_HEADERS) continue
             for (value in values) builder.addHeader(name, value)
         }
+
+        // The page's credential header belongs to its origin, not the gateway's token namespace;
+        // the shell's own bearer replaces it (or nothing does, and the gateway answers 401).
+        credential?.applyTo(builder)
 
         attachBody(call, builder)
         return builder.build()
@@ -322,6 +332,7 @@ class HttpProxy(
             context: Context,
             assets: AssetManager,
             onVersionNotice: (VersionNotice) -> Unit,
+            credential: GatewayCredential? = null,
         ): HttpProxy {
             val client = GatewayClient(GatewayPrefs.store(context))
             val bundled = BundledVersionReader.read(
@@ -332,6 +343,7 @@ class HttpProxy(
                 client = client,
                 versionMismatch = VersionMismatch(client, bundled, VersionNoticeFlags.store(context)),
                 onVersionNotice = onVersionNotice,
+                credential = credential,
             )
         }
 
